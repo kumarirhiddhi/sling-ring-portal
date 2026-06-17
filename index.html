@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sling Ring — AR Portal</title>
+<style>
+  :root {
+    --bg: #07060a;
+    --panel: rgba(15, 12, 22, 0.72);
+    --gold: #ffd166;
+    --pink: #ff5fa8;
+    --purple: #b478ff;
+    --text-dim: #a99fc2;
+    --border: rgba(180, 120, 255, 0.25);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: #f0ecf7;
+    font-family: 'Spectral', Georgia, serif;
+    overflow: hidden;
+    height: 100%;
+    width: 100%;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  video {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    filter: brightness(0.85) saturate(1.05);
+  }
+
+  canvas#overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    transform: scaleX(-1);
+  }
+
+  #ui {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: clamp(16px, 3vw, 36px);
+    font-family: 'Spectral', Georgia, serif;
+  }
+
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+
+  .brand {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: clamp(15px, 2vw, 20px);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--gold);
+    text-shadow: 0 0 18px rgba(255, 209, 102, 0.5);
+  }
+
+  .brand span {
+    color: var(--text-dim);
+    font-size: 0.6em;
+    display: block;
+    letter-spacing: 0.1em;
+    margin-top: 4px;
+    text-shadow: none;
+  }
+
+  #status {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+    backdrop-filter: blur(6px);
+    min-width: 180px;
+    text-align: right;
+  }
+
+  #status b { color: var(--gold); font-weight: 600; }
+
+  .gestures-panel {
+    align-self: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    backdrop-filter: blur(8px);
+    max-width: 320px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-dim);
+  }
+
+  .gestures-panel h3 {
+    margin: 0 0 10px 0;
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--pink);
+  }
+
+  .gestures-panel ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .gestures-panel li {
+    margin-bottom: 7px;
+    padding-left: 14px;
+    border-left: 2px solid rgba(180, 120, 255, 0.35);
+  }
+
+  .gestures-panel b { color: #f0ecf7; font-weight: 600; }
+
+  #startOverlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: radial-gradient(circle at 50% 40%, rgba(180,120,255,0.12), var(--bg) 70%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    transition: opacity 0.6s ease;
+  }
+
+  #startOverlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .start-card {
+    text-align: center;
+    max-width: 460px;
+    padding: 40px;
+  }
+
+  .start-card h1 {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: clamp(24px, 4vw, 34px);
+    letter-spacing: 0.1em;
+    margin: 0 0 14px 0;
+    color: var(--gold);
+    text-shadow: 0 0 30px rgba(255,209,102,0.4);
+  }
+
+  .start-card p {
+    color: var(--text-dim);
+    font-size: 15px;
+    line-height: 1.6;
+    margin: 0 0 28px 0;
+  }
+
+  button#beginBtn {
+    background: linear-gradient(135deg, var(--gold), var(--pink));
+    color: #1a0f24;
+    border: none;
+    padding: 14px 36px;
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 14px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 0 30px rgba(255, 95, 168, 0.35);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  button#beginBtn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 40px rgba(255, 95, 168, 0.5);
+  }
+
+  button#beginBtn:disabled {
+    opacity: 0.5;
+    cursor: wait;
+  }
+
+  #errorMsg {
+    color: #ff8a8a;
+    font-size: 13px;
+    margin-top: 16px;
+    min-height: 18px;
+  }
+
+  @media (max-width: 640px) {
+    .gestures-panel { display: none; }
+    #status { font-size: 11px; padding: 8px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="overlay"></canvas>
+
+  <div id="ui">
+    <div class="topbar">
+      <div class="brand">Sling Ring<span>Hand-traced portal conjuring</span></div>
+      <div id="status">Theme: <b id="themeName">Ember</b></div>
+    </div>
+
+    <div class="gestures-panel">
+      <h3>Gestures</h3>
+      <ul>
+        <li><b>Open palm</b> — summon the ring, sized by your distance from camera</li>
+        <li><b>Two open palms</b> — independent rings; bring close together to fuse into a super-portal</li>
+        <li><b>Quick sideways swipe</b> — cycle the ring's color theme</li>
+        <li><b>Point &amp; hold</b> — charge a bolt, fires automatically when full</li>
+        <li><b>Make a fist, then open</b> — release a bursting shockwave</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="startOverlay">
+    <div class="start-card">
+      <h1>Open the Ring</h1>
+      <p>This conjures a mystical portal traced from your own hand, live through your camera. Nothing is recorded or sent anywhere — it all runs in this browser tab.</p>
+      <button id="beginBtn">Begin</button>
+      <div id="errorMsg"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./portal.js"></script>
+</body>
+</html>
