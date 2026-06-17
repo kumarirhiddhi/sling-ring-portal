@@ -21,14 +21,14 @@ const THEMES = [
 
 let currentTheme = 0;
 let previousTheme = 0;
-let themeT = 1.0; // crossfade 0(prev) -> 1(current)
+let themeT = 1.0;
 
 function hexToRgb(hex) {
   const v = hex.replace("#", "");
   return [parseInt(v.slice(0,2),16), parseInt(v.slice(2,4),16), parseInt(v.slice(4,6),16)];
 }
 function rgbToCss(rgb, alpha = 1) {
-  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
+  return `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${alpha})`;
 }
 function lerpRgb(a, b, t) {
   return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
@@ -39,6 +39,47 @@ function activeThemeColors() {
   const out = {};
   for (const k of keys) out[k] = lerpRgb(hexToRgb(a[k]), hexToRgb(b[k]), themeT);
   return out;
+}
+
+// ---------- Glow helper ----------
+// Draws a stroked path multiple times at decreasing opacity + increasing width
+// to fake the addWeighted bloom OpenCV gave us for free.
+function setGlow(color, radius = 18) {
+  ctx.shadowColor = rgbToCss(color, 1);
+  ctx.shadowBlur  = radius;
+}
+function clearGlow() {
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur  = 0;
+}
+
+// Draw a glowing circle: one wide dim halo pass + one sharp bright pass
+function glowCircle(cx, cy, r, color, lineWidth, glowRadius = 18, alpha = 1) {
+  if (r <= 0) return;
+  // Halo pass — wide, dim
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.lineWidth   = lineWidth * 3;
+  ctx.strokeStyle = rgbToCss(color, 0.15 * alpha);
+  clearGlow();
+  ctx.stroke();
+
+  // Mid pass
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.lineWidth   = lineWidth * 1.5;
+  ctx.strokeStyle = rgbToCss(color, 0.45 * alpha);
+  clearGlow();
+  ctx.stroke();
+
+  // Sharp core pass with shadowBlur
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+  ctx.lineWidth   = lineWidth;
+  ctx.strokeStyle = rgbToCss(color, alpha);
+  setGlow(color, glowRadius);
+  ctx.stroke();
+  clearGlow();
 }
 
 // ---------- Gesture helpers ----------
@@ -76,78 +117,99 @@ function pointDirection(lm) {
 
 // ---------- Drawing ----------
 function drawPortal(cx, cy, radius, angle, theme, big = false) {
-  const gold = theme.gold, bright = theme.bright, pink = theme.pink, purple = theme.purple, cyan = theme.cyan;
+  const { gold, bright, pink, purple, cyan } = theme;
 
+  // --- Outermost glyph ring ---
   const r1 = radius + 12;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = rgbToCss(gold, 0.9);
-  circlePath(cx, cy, r1); ctx.stroke();
+  glowCircle(cx, cy, r1, gold, 1.5, 10, 0.9);
   for (let i = 0; i < 24; i++) {
-    const a = angle * 1.5 + i * (2*Math.PI/24);
+    const a = angle * 1.5 + i * (2 * Math.PI / 24);
     drawGlyph(cx, cy, r1, a, bright);
   }
 
+  // --- Main ring — thicker + strong glow ---
   const r2 = radius;
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = rgbToCss(gold, 1);
-  circlePath(cx, cy, r2); ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = rgbToCss(bright, 0.9);
-  circlePath(cx, cy, r2+2); ctx.stroke();
+  glowCircle(cx, cy, r2, gold, 5, 22, 1);       // thick glowing core
+  glowCircle(cx, cy, r2 + 2, bright, 1.5, 8, 0.9); // bright edge highlight
   for (let i = 0; i < 16; i++) {
-    const a = angle + i * (2*Math.PI/16);
-    line(cx + (r2-5)*Math.cos(a), cy + (r2-5)*Math.sin(a),
-         cx + (r2+9)*Math.cos(a), cy + (r2+9)*Math.sin(a), bright, 2);
+    const a = angle + i * (2 * Math.PI / 16);
+    glowLine(
+      cx + (r2-5)*Math.cos(a), cy + (r2-5)*Math.sin(a),
+      cx + (r2+9)*Math.cos(a), cy + (r2+9)*Math.sin(a),
+      bright, 2, 10
+    );
   }
 
+  // --- Inner decorative ring ---
   const r3 = radius - 18;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = rgbToCss(purple, 0.85);
-  circlePath(cx, cy, r3); ctx.stroke();
+  glowCircle(cx, cy, r3, purple, 1.5, 12, 0.85);
   for (let i = 0; i < 20; i += 2) {
-    const a = -angle * 1.2 + i * (2*Math.PI/20);
-    line(cx + (r3-2)*Math.cos(a), cy + (r3-2)*Math.sin(a),
-         cx + (r3+2)*Math.cos(a), cy + (r3+2)*Math.sin(a), pink, 2);
+    const a = -angle * 1.2 + i * (2 * Math.PI / 20);
+    glowLine(
+      cx + (r3-2)*Math.cos(a), cy + (r3-2)*Math.sin(a),
+      cx + (r3+2)*Math.cos(a), cy + (r3+2)*Math.sin(a),
+      pink, 2, 8
+    );
   }
 
+  // --- Triangles ---
   const triR = radius - 35;
   if (triR > 10) {
     drawTriangle(cx, cy, triR, angle*0.8 - Math.PI/2, pink);
     drawTriangle(cx, cy, triR, -angle*0.8 + Math.PI/2, purple);
   }
 
+  // --- Inner ring ---
   const r4 = radius - 50;
   if (r4 > 8) {
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = rgbToCss(bright, 0.9);
-    circlePath(cx, cy, r4); ctx.stroke();
+    glowCircle(cx, cy, r4, bright, 1.5, 10, 0.9);
     for (let i = 0; i < 8; i++) {
       const a = angle*2 + i*(2*Math.PI/8);
-      line(cx + (r4-6)*Math.cos(a), cy + (r4-6)*Math.sin(a),
-           cx + (r4+2)*Math.cos(a), cy + (r4+2)*Math.sin(a), cyan, 1);
+      glowLine(
+        cx + (r4-6)*Math.cos(a), cy + (r4-6)*Math.sin(a),
+        cx + (r4+2)*Math.cos(a), cy + (r4+2)*Math.sin(a),
+        cyan, 1.5, 8
+      );
     }
   }
 
+  // --- Core ---
   const coreR = Math.max(4, r4 - 18);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = rgbToCss(gold, 1);
-  circlePath(cx, cy, coreR); ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = rgbToCss(bright, 0.9);
-  circlePath(cx, cy, Math.max(2, coreR-6)); ctx.stroke();
+  glowCircle(cx, cy, coreR, gold, 2.5, 14, 1);
+  glowCircle(cx, cy, Math.max(2, coreR-6), bright, 1.5, 8, 0.9);
 
+  // --- Big/fusion extra rings ---
   if (big) {
     const rE1 = radius + 25, rE2 = radius + 40;
-    ctx.lineWidth = 2; ctx.strokeStyle = rgbToCss(bright, 0.8);
-    circlePath(cx, cy, rE1); ctx.stroke();
-    ctx.lineWidth = 1; ctx.strokeStyle = rgbToCss(pink, 0.7);
-    circlePath(cx, cy, rE2); ctx.stroke();
+    glowCircle(cx, cy, rE1, bright, 2.5, 14, 0.8);
+    glowCircle(cx, cy, rE2, pink, 1.5, 10, 0.7);
     for (let i = 0; i < 28; i++) {
       const a = angle*2 + i*(2*Math.PI/28);
-      line(cx + (rE1-3)*Math.cos(a), cy + (rE1-3)*Math.sin(a),
-           cx + (rE1+6)*Math.cos(a), cy + (rE1+6)*Math.sin(a), cyan, 1);
+      glowLine(
+        cx + (rE1-3)*Math.cos(a), cy + (rE1-3)*Math.sin(a),
+        cx + (rE1+6)*Math.cos(a), cy + (rE1+6)*Math.sin(a),
+        cyan, 1.5, 8
+      );
     }
   }
+}
+
+function glowLine(x1, y1, x2, y2, color, lineWidth, glowRadius = 10) {
+  // Halo
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.lineWidth   = lineWidth * 3;
+  ctx.strokeStyle = rgbToCss(color, 0.12);
+  clearGlow();
+  ctx.stroke();
+  // Core
+  ctx.beginPath();
+  ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.lineWidth   = lineWidth;
+  ctx.strokeStyle = rgbToCss(color, 0.9);
+  setGlow(color, glowRadius);
+  ctx.stroke();
+  clearGlow();
 }
 
 function drawGlyph(cx, cy, r, angle, color) {
@@ -157,9 +219,11 @@ function drawGlyph(cx, cy, r, angle, color) {
   ctx.rotate(angle);
   ctx.beginPath();
   ctx.strokeStyle = rgbToCss(color, 0.85);
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
+  setGlow(color, 6);
   ctx.arc(0, 0, 5, 0, Math.PI);
   ctx.stroke();
+  clearGlow();
   ctx.restore();
 }
 
@@ -175,20 +239,15 @@ function drawTriangle(cx, cy, r, baseAngle, color) {
   ctx.lineTo(...pts[2]);
   ctx.closePath();
   ctx.strokeStyle = rgbToCss(color, 0.9);
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
+  setGlow(color, 10);
   ctx.stroke();
+  clearGlow();
 }
 
 function circlePath(cx, cy, r) {
   ctx.beginPath();
   ctx.arc(cx, cy, Math.max(0,r), 0, 2*Math.PI);
-}
-function line(x1,y1,x2,y2,color,w) {
-  ctx.beginPath();
-  ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
-  ctx.strokeStyle = rgbToCss(color, 0.9);
-  ctx.lineWidth = w;
-  ctx.stroke();
 }
 
 function drawChargeRing(x, y, charge, theme) {
@@ -196,47 +255,44 @@ function drawChargeRing(x, y, charge, theme) {
   const progress = Math.min(1, charge/40);
   const r = 20 + progress*50;
   const color = progress < 1 ? theme.pink : theme.bright;
-  ctx.lineWidth = 2 + progress*4;
-  ctx.strokeStyle = rgbToCss(color, 0.9);
-  circlePath(x, y, r); ctx.stroke();
-  ctx.lineWidth = 2; ctx.strokeStyle = rgbToCss(theme.bright, 0.8);
-  circlePath(x, y, r*0.6); ctx.stroke();
+
+  glowCircle(x, y, r, color, 2 + progress*4, 18, 0.9);
+  glowCircle(x, y, r*0.6, theme.bright, 2, 10, 0.8);
 
   ctx.beginPath();
   ctx.strokeStyle = rgbToCss(theme.bright, 1);
   ctx.lineWidth = 3;
+  setGlow(theme.bright, 14);
   ctx.arc(x, y, r-6, -Math.PI/2, -Math.PI/2 + 2*Math.PI*progress);
   ctx.stroke();
+  clearGlow();
 
   for (let i = 0; i < 8; i++) {
     const a = charge*0.3 + i*(2*Math.PI/8);
     const outer = r+15, inner = r - progress*25;
-    line(x+outer*Math.cos(a), y+outer*Math.sin(a), x+inner*Math.cos(a), y+inner*Math.sin(a), theme.pink, 2);
+    glowLine(x+outer*Math.cos(a), y+outer*Math.sin(a), x+inner*Math.cos(a), y+inner*Math.sin(a), theme.pink, 2, 8);
   }
   if (progress >= 1) {
     const pr = r + 10 + 5*Math.sin(charge*0.5);
-    ctx.lineWidth = 1; ctx.strokeStyle = rgbToCss(theme.gold, 0.9);
-    circlePath(x, y, pr); ctx.stroke();
+    glowCircle(x, y, pr, theme.gold, 1.5, 10, 0.9);
   }
 }
 
 function drawProjectile(x, y, theme) {
+  setGlow(theme.bright, 20);
   ctx.fillStyle = rgbToCss(theme.bright, 1);
   ctx.beginPath(); ctx.arc(x, y, 14, 0, 2*Math.PI); ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = rgbToCss(theme.pink, 0.9);
-  circlePath(x, y, 20); ctx.stroke();
-  ctx.lineWidth = 2; ctx.strokeStyle = rgbToCss(theme.gold, 0.8);
-  circlePath(x, y, 26); ctx.stroke();
+  clearGlow();
+  glowCircle(x, y, 20, theme.pink, 3, 14, 0.9);
+  glowCircle(x, y, 26, theme.gold, 2, 10, 0.8);
 }
 
 function drawExplosion(x, y, r, alpha, theme) {
-  ctx.lineWidth = 3; ctx.strokeStyle = rgbToCss(theme.bright, alpha);
-  circlePath(x, y, r); ctx.stroke();
-  ctx.lineWidth = 2; ctx.strokeStyle = rgbToCss(theme.pink, alpha);
-  circlePath(x, y, r*0.7); ctx.stroke();
+  glowCircle(x, y, r, theme.bright, 3, 18, alpha);
+  glowCircle(x, y, r*0.7, theme.pink, 2, 12, alpha);
   for (let i = 0; i < 12; i++) {
     const a = i*(2*Math.PI/12);
-    line(x+r*0.5*Math.cos(a), y+r*0.5*Math.sin(a), x+r*1.3*Math.cos(a), y+r*1.3*Math.sin(a), theme.bright, 2);
+    glowLine(x+r*0.5*Math.cos(a), y+r*0.5*Math.sin(a), x+r*1.3*Math.cos(a), y+r*1.3*Math.sin(a), theme.bright, 2, 10);
   }
 }
 
@@ -247,22 +303,22 @@ function drawFistCharge(x, y, charge, theme) {
   const baseR = 25 + progress*20;
   const pulse = 4*Math.sin(charge*0.4);
   const r = baseR + pulse;
-  ctx.lineWidth = 2; ctx.strokeStyle = rgbToCss(color, 0.9);
-  circlePath(x, y, r); ctx.stroke();
-  ctx.lineWidth = 1; ctx.strokeStyle = rgbToCss(theme.bright, 0.7);
-  circlePath(x, y, r*0.7); ctx.stroke();
+
+  glowCircle(x, y, r, color, 2.5, 18, 0.9);
+  glowCircle(x, y, r*0.7, theme.bright, 1.5, 10, 0.7);
 
   const sparkCount = 3 + Math.floor(progress*5);
   for (let i = 0; i < sparkCount; i++) {
     const a = charge*0.2 + i*(2*Math.PI/sparkCount);
     const sx = x + (r+8)*Math.cos(a), sy = y + (r+8)*Math.sin(a);
+    setGlow(theme.bright, 10);
     ctx.fillStyle = rgbToCss(theme.bright, 0.9);
     ctx.beginPath(); ctx.arc(sx, sy, 2+progress*2, 0, 2*Math.PI); ctx.fill();
+    clearGlow();
   }
   if (progress >= 1) {
     const outerR = r + 12 + 3*Math.sin(charge*0.6);
-    ctx.lineWidth = 1; ctx.strokeStyle = rgbToCss(theme.gold, 0.9);
-    circlePath(x, y, outerR); ctx.stroke();
+    glowCircle(x, y, outerR, theme.gold, 1.5, 10, 0.9);
   }
 }
 
@@ -279,9 +335,23 @@ let flashIntensity = 0;
 let prevWristX = null;
 let swipeCooldown = 0;
 
+// ---------- DPI-aware canvas resize ----------
+// FIX: scale canvas to devicePixelRatio so Retina/HiDPI screens render sharply
 function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  const dpr = window.devicePixelRatio || 1;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+
+  // Physical pixel size
+  canvas.width  = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+
+  // CSS display size stays the same
+  canvas.style.width  = w + "px";
+  canvas.style.height = h + "px";
+
+  // Scale all drawing operations up by dpr
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener("resize", resizeCanvas);
 
@@ -315,7 +385,14 @@ let lastTime = -1;
 
 function renderLoop() {
   if (!running) return;
-  const w = canvas.width, h = canvas.height;
+
+  // Use CSS pixel dimensions for all coordinate math
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+
+  // Reset transform each frame (resizeCanvas sets it, but be safe)
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
   const now = performance.now();
